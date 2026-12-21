@@ -17,6 +17,7 @@ limitations under the License.
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::wrap_pyfunction;
+use tree_sitter::Tree;
 
 use crate::process_regexes;
 use crate::parse_search_pattern;
@@ -52,6 +53,14 @@ struct QueryTreePy {
 #[pyclass]
 struct QueryResultPy {
     qr: QueryResult,
+}
+
+/// A parsed source file, reusable by any number of queries. It owns the text its tree was
+/// parsed from, so the two can't get out of step.
+#[pyclass]
+struct ParsedSourcePy {
+    tree: Tree,
+    source: String,
 }
 
 #[pyfunction(cpp = "false", regexes = "None")]
@@ -93,6 +102,24 @@ fn matches(p: &QueryTreePy, source: &str, cpp: bool) -> PyResult<Vec<QueryResult
     Ok(r)
 }
 
+#[pyfunction(cpp = "false")]
+#[pyo3(text_signature = "(source, cpp)")]
+fn parse_source(source: String, cpp: bool) -> PyResult<ParsedSourcePy> {
+    let tree = crate::parse(&source, cpp);
+
+    Ok(ParsedSourcePy { tree, source })
+}
+
+#[pyfunction]
+#[pyo3(text_signature = "(p, parsed)")]
+fn matches_parsed(p: &QueryTreePy, parsed: &ParsedSourcePy) -> PyResult<Vec<QueryResultPy>> {
+    let matches = p.qt.matches(parsed.tree.root_node(), &parsed.source);
+
+    let r = matches.into_iter().map(|qr| QueryResultPy { qr }).collect();
+
+    Ok(r)
+}
+
 #[pyfunction]
 #[pyo3(text_signature = "(q, key, source)")]
 fn captured_value(p: &QueryResultPy, key: &str, source: &str) -> PyResult<Option<String>> {
@@ -124,9 +151,12 @@ fn display(p: &QueryResultPy, source: &str, color: Option<bool>) -> PyResult<Str
 #[pymodule]
 fn weggli(_py: Python, m: &PyModule) -> PyResult<()> {
     m.add_class::<QueryTreePy>()?;
+    m.add_class::<ParsedSourcePy>()?;
     m.add_function(wrap_pyfunction!(parse_query, m)?)?;
     m.add_function(wrap_pyfunction!(identifiers, m)?)?;
     m.add_function(wrap_pyfunction!(matches, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_source, m)?)?;
+    m.add_function(wrap_pyfunction!(matches_parsed, m)?)?;
     m.add_function(wrap_pyfunction!(captured_value, m)?)?;
     m.add_function(wrap_pyfunction!(variables_names, m)?)?;
     m.add_function(wrap_pyfunction!(display, m)?)?;

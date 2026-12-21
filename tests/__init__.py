@@ -39,6 +39,18 @@ class TestPythonBindings(unittest.TestCase):
             ],
         )
 
+    def test_parse_source(self):
+        code = "void foo() {int bar=10+foo+bar;} void baz() {memcpy(a,b,c);}"
+        for cpp in (False, True):
+            parsed = weggli.parse_source(code, cpp)
+            for query, count in (("{int $a = _+foo+$a;}", 1), ("strcpy(_,_);", 0)):
+                results = weggli.matches_parsed(weggli.parse_query(query, cpp), parsed)
+                self.assertEqual(len(results), count)
+                self.assertEqual(
+                    [weggli.display(r, code, False) for r in results],
+                    parse_and_match(query, code, cpp),
+                )
+
     def test_identifiers(self):
         needle = "{int x = func(bar); xonk(foo);}"
         tree = weggli.parse_query(needle)
